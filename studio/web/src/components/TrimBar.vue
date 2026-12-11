@@ -28,7 +28,7 @@
       >☆</button>
       <button
         v-for="(t, i) in pins" :key="`p${i}`" class="pin" :class="{ on: i === pinOn }" :style="{ left: pct(t) }"
-        :title="`Highlight at ${fmtTime(t)}: click to go there, drag to move it, double-click to take it off`"
+        :title="`Highlight at ${fmtTime(t)}: tap to edit it, drag to move it`"
         @pointerdown.stop="downPin($event, i)"
       >★</button>
       <div class="playhead" :style="{ left: pct(playhead) }"></div>
@@ -181,6 +181,9 @@ function up() {
   position: absolute; top: -13px; width: 22px; height: 22px; margin-left: -11px; padding: 0;
   border: 0; border-radius: 999px; background: var(--forest); color: #f2c94c;
   font-size: 14px; line-height: 22px; cursor: grab; z-index: 4; box-shadow: 0 0 0 2px var(--paper);
+}
+@media (pointer: coarse) {   /* fingers: bigger stars to grab */
+  .pin { width: 30px; height: 30px; margin-left: -15px; top: -18px; font-size: 17px; line-height: 30px; }
 }
 .pin.ghost { background: var(--paper); color: var(--forest); cursor: pointer; opacity: 0.85; box-shadow: 0 0 0 2px var(--forest); }
 .pin.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px #f2c94c; }

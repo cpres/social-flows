@@ -219,9 +219,9 @@
             :duration="current.duration" :start="range.start" :length="range.length"
             :playhead="player.playhead.value" :segments="segments"
             :thumb-at="(t) => api.thumb(current.folder, current.file, t, 160)"
-            :pins="pins" :suggested="suggested"
+            :pins="pins" :suggested="suggested" :pin-on="pinSel"
             @update="setRange" @seek="player.seek" @pick="activeId = $event"
-            @pin-click="(i) => jumpTo(pins[i])" @pin-move="movePin" @pin-drop="savePins()" @pin-remove="removePin"
+            @pin-click="pickPin" @pin-move="movePin" @pin-drop="dropPin" @pin-remove="removePin"
             @suggest-click="(i) => jumpTo(suggested[i])"
           >
             <template #corner>
@@ -239,28 +239,63 @@
             <button class="btn small" @click="setIn">Start here <kbd>I</kbd></button>
             <button class="btn small" @click="setOut">End here <kbd>O</kbd></button>
           </div>
-          <div class="controls highlights">
-            <button class="btn small" @click="addPin" title="Mark the moment at the playhead">★ Highlight <kbd>H</kbd></button>
-            <button
-              v-for="(t, i) in pins" :key="i" class="btn small"
-              :title="`Go to ${fmtTime(t)}`" @click="jumpTo(t)"
-            >★ {{ fmtTime(t) }}</button>
+          <!-- Highlights: every ★ as a row. Tap one to go there and change it:
+               nudge it, move it to the playhead, or take it off. -->
+          <div class="hl">
+            <div class="hlhead">
+              <h3>Highlights<span class="muted" v-if="pins.length"> · {{ pins.length }}</span></h3>
+              <button class="btn primary hladd" @click="addPinHere" title="Mark the moment at the playhead (H)">
+                ★ Add at {{ fmtTime(player.playhead.value) }} <kbd>H</kbd>
+              </button>
+            </div>
+
+            <div
+              v-for="(t, i) in pins" :key="`p${i}`" class="hlrow" :class="{ on: i === pinSel }"
+            >
+              <button class="hlmain" @click="pickPin(i)" :aria-expanded="i === pinSel">
+                <img :src="api.thumb(current.folder, current.file, t, 160)" loading="lazy" alt="" />
+                <span class="hlt"><span class="star">★</span> {{ fmtTime(t) }}</span>
+                <span class="muted hlgo">{{ i === pinSel ? 'editing' : 'tap to edit' }}</span>
+              </button>
+              <div v-if="i === pinSel" class="hledit">
+                <div class="nudges">
+                  <button class="btn" @click="nudgePin(i, -1)">−1s</button>
+                  <button class="btn" @click="nudgePin(i, -0.1)">−0.1</button>
+                  <button class="btn" @click="nudgePin(i, 0.1)">+0.1</button>
+                  <button class="btn" @click="nudgePin(i, 1)">+1s</button>
+                </div>
+                <div class="hlacts">
+                  <button class="btn" @click="playAround(t)">▶ Play from 2s before</button>
+                  <button class="btn" @click="pinToPlayhead(i)" :disabled="Math.abs(player.playhead.value - t) < 0.05"
+                          title="Move this ★ to where the playhead is">⌖ Move to {{ fmtTime(player.playhead.value) }}</button>
+                  <span class="spacer"></span>
+                  <button class="btn danger" @click="removePin(i)">✕ Remove</button>
+                </div>
+              </div>
+            </div>
+
             <template v-if="!pins.length && isLong">
-              <span class="muted small" v-if="measuringMoments">Finding the busy moments…</span>
+              <p class="muted small" v-if="measuringMoments">Finding the busy moments…</p>
               <template v-else-if="suggested.length">
-                <button
-                  v-for="(t, i) in suggested" :key="`s${i}`" class="btn small ghost"
-                  :title="`Suggested: go to ${fmtTime(t)}`" @click="jumpTo(t)"
-                >☆ {{ fmtTime(t) }}</button>
-                <button class="link small" @click="keepSuggested" title="Make these highlights, to move or take off">Keep these</button>
+                <p class="muted small hlnote">No highlights yet: reels use these ☆ suggested moments. Keep them to change them, or add your own (then only yours are used).</p>
+                <div v-for="(t, i) in suggested" :key="`s${i}`" class="hlrow ghost">
+                  <button class="hlmain" @click="jumpTo(t)">
+                    <img :src="api.thumb(current.folder, current.file, t, 160)" loading="lazy" alt="" />
+                    <span class="hlt"><span class="star">☆</span> {{ fmtTime(t) }}</span>
+                    <span class="muted hlgo">go there</span>
+                  </button>
+                </div>
+                <button class="btn hlkeep" @click="keepSuggested">Keep these {{ suggested.length }} to edit them</button>
               </template>
             </template>
+            <p class="muted small hlnote" v-else-if="!pins.length">
+              Play or scrub to a moment, then <b>★ Add</b>. Reels made from this shoot focus on your highlights.
+            </p>
+            <p class="muted small hlnote" v-else-if="isLong">
+              Reels focus on these {{ pins.length }}: with fewer stretches than highlights, the ones nearest where they'd fall.
+              On the bar, drag a ★ to move it.
+            </p>
           </div>
-          <p class="muted small moments-hint" v-if="isLong">
-            <template v-if="pins.length">Reels focus on your {{ pins.length }} highlight{{ pins.length === 1 ? '' : 's' }}: with fewer stretches than highlights, the ones nearest where they'd fall.</template>
-            <template v-else>No highlights yet: reels focus on the ☆ suggested moments. Press <kbd>H</kbd> as it plays to mark your own, and only yours are used.</template>
-            Drag a ★ to move it, double-click to take it off.
-          </p>
           <div class="controls amount" v-if="isLong">
             <span class="muted small">How much of this clip</span>
             <button
@@ -720,6 +755,42 @@ function movePin(i, t) {
 function removePin(i) {
   current.value.highlights.splice(i, 1)
   savePins()
+  pinSel.value = -1
+}
+// The ★ being edited (its index in the clip's highlights; -1: none).
+const pinSel = ref(-1)
+watch(() => current.value?.id, () => { pinSel.value = -1 })
+function pickPin(i) {
+  pinSel.value = pinSel.value === i ? -1 : i
+  if (pins.value[i] !== undefined) jumpTo(pins.value[i])
+}
+// After a change the list is sorted again: keep editing the same ★.
+function setPin(i, t) {
+  const m = current.value
+  t = Math.round(Math.min(Math.max(t, 0), m.duration) * 100) / 100
+  m.highlights[i] = t
+  savePins()
+  pinSel.value = m.highlights.indexOf(t)
+  jumpTo(t)
+}
+function playAround(t) {
+  jumpTo(Math.max(0, t - 2))
+  player.video.value?.play?.().catch(() => {})
+}
+const nudgePin = (i, d) => setPin(i, pins.value[i] + d)
+const pinToPlayhead = (i) => setPin(i, player.playhead.value)
+function dropPin(i) {
+  const t = pins.value[i]
+  savePins()
+  pinSel.value = current.value.highlights.indexOf(t)
+}
+// Add at the playhead; one already there (within a moment) is picked instead.
+function addPinHere() {
+  const near = pins.value.findIndex((x) => Math.abs(x - player.playhead.value) < 0.25)
+  if (near >= 0) { pinSel.value = near; return }
+  const before = new Set(pins.value)
+  addPin()
+  pinSel.value = pins.value.findIndex((x) => !before.has(x))
 }
 // The suggested moments, kept as highlights to change from there.
 function keepSuggested() {
@@ -1056,6 +1127,35 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <style scoped>
+/* ---- Highlights ---- */
+.hl { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.hlhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hlhead h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); flex: 1; }
+.hlrow { border: 1px solid var(--line); border-radius: 10px; background: var(--paper); overflow: hidden; }
+.hlrow.on { border-color: #f2c94c; box-shadow: 0 0 0 1px #f2c94c; }
+.hlrow.ghost { border-style: dashed; }
+.hlmain {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 10px 6px 6px;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.hlmain img { width: 64px; height: 40px; object-fit: cover; border-radius: 6px; flex: none; background: var(--forest); }
+.hlt { font-family: ui-monospace, monospace; font-size: 16px; font-weight: 700; flex: 1; }
+.star { color: #f2c94c; }
+.hlgo { font-size: 12px; }
+.hledit { display: flex; flex-direction: column; gap: 8px; padding: 4px 10px 10px; }
+.nudges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.nudges .btn { padding: 10px 0; font-size: 15px; font-family: ui-monospace, monospace; }
+.hlacts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.btn.danger { color: var(--danger); border-color: var(--danger); }
+.hlnote { margin: 2px 0 0; }
+.hlkeep { align-self: flex-start; }
+@media (max-width: 640px) {
+  .hladd { flex: 1 0 100%; justify-content: center; padding: 10px; font-size: 15px; }
+  .hladd kbd { display: none; }
+  .hlacts .btn { flex: 1; padding: 9px 6px; }
+  .hlacts .spacer { display: none; }
+}
+
 /* ---- Nickname ---- */
 .nickbtn {
   border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 2px 4px;

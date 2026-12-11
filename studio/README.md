@@ -53,6 +53,12 @@ python3 studio/server.py --open
 - **On a phone**, a shoot page puts the preview first, sized so a strip of
   the shoot's thumbnails fits under it: swipe the strip and tap one to see
   it, or step with ‹ ›. The list comes back while moving or deleting files.
+- **Highlights editor** (under a video's timeline): every ★ is a row with a
+  frame from it. Tap one (or its ★ on the bar) to edit it: −1s / −0.1 / +0.1
+  / +1s, *Move to* the playhead, *Play from 2s before*, *Remove*. *★ Add at*
+  marks the playhead (H does too). Suggested ☆ moments are listed the same
+  way until you keep them or add your own. Stars on the bar are bigger on
+  touch screens.
 - **Nicknames:** ✎ next to a shoot or day's title gives it a nickname
   ("Mural day"); the folder keeps its own name on disk (library days can't be
   renamed anyway). Named folders show in a **★ Named** row at the top of
