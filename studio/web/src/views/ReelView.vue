@@ -510,6 +510,7 @@
 
       <section class="editor" v-if="current">
         <div class="preview-col" :class="settings.look ? `look-${settings.look}` : ''">
+          <div class="stagewrap">
           <div v-if="current.media.missing" class="frame-missing">
             <p class="unplayable">
               This file is missing from <code>{{ current.media.folder }}/{{ current.media.file }}</code>.
@@ -562,6 +563,11 @@
             </p>
             <template #overlay><CaptionLayer v-if="showCaptions" v-bind="captionProps" /></template>
           </ReelFrame>
+          <PlayOverlay
+            v-if="!current.media.missing" :playing="reelOn || player.playing.value" label="Play the reel"
+            from-top @toggle="overlayToggle" @top="playFromTop"
+          />
+          </div>
           <div v-if="anyA" class="nowplaying">
             <button
               v-for="r in nowLanes" :key="r.lane" class="nowrow" :class="[`lane-${r.lane}`, { hidden: r.hidden, picked: !r.hidden && pickedLane === r.lane }]"
@@ -877,6 +883,7 @@ import VoiceLanes from '../components/VoiceLanes.vue'
 import VoicePanel from '../components/VoicePanel.vue'
 import ClipCard from '../components/ClipCard.vue'
 import ClipSheet from '../components/ClipSheet.vue'
+import PlayOverlay from '../components/PlayOverlay.vue'
 import PartHeader from '../components/PartHeader.vue'
 import SendToPhone from '../components/SendToPhone.vue'
 import SongPicker from '../components/SongPicker.vue'
@@ -2896,6 +2903,13 @@ function stopReel() {
 }
 
 const toggleReel = () => (reelOn.value ? stopReel() : playReel())
+// The button on the preview: pauses whatever plays (the reel, or a clip on
+// its own), else plays the reel.
+function overlayToggle() {
+  if (reelOn.value) stopReel()
+  else if (player.playing.value) player.toggle()
+  else playReel()
+}
 
 // Shift+Space: back to the first part and play, even mid-play.
 function playFromTop() {
@@ -3312,6 +3326,7 @@ h1 .sw { width: 14px; height: 14px; border-radius: 50%; flex: none; }
 .cliplist { padding-right: 4px; }
 .workspace { grid-template-columns: minmax(380px, 440px) 1fr; }
 @media (max-width: 1100px) { .workspace { grid-template-columns: 1fr; } }
+.stagewrap { position: relative; }
 .nowplaying { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .nowrow {
   display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; text-align: left; font: inherit; font-size: 12px;

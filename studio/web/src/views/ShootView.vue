@@ -165,6 +165,7 @@
 
       <section class="editor" v-if="current">
         <div class="preview-col">
+          <div class="stagewrap">
           <ReelFrame
             :key="current.id" :media="current" :fit="current.kind === 'video' && range.layout ? range.layout : 'fill'"
             :guides="guides" muted
@@ -178,6 +179,8 @@
               Thumbnails and trimming still work.
             </p>
           </ReelFrame>
+          <PlayOverlay v-if="current.kind === 'video'" :playing="player.playing.value" @toggle="player.toggle" />
+          </div>
           <label class="guides-toggle muted"><input type="checkbox" v-model="guides" /> Show Instagram overlays <kbd>G</kbd></label>
           <!-- Phones: the shoot's files as a strip under the preview, in place of the list. -->
           <div class="stripnav">
@@ -409,6 +412,7 @@ import TrimBar from '../components/TrimBar.vue'
 import WeavePrompt from '../components/WeavePrompt.vue'
 import NewReelDialog from '../components/NewReelDialog.vue'
 import GooglePhotosImport from '../components/GooglePhotosImport.vue'
+import PlayOverlay from '../components/PlayOverlay.vue'
 import ReelPicker from '../components/ReelPicker.vue'
 import { contentLine } from '../reelStyles'
 
@@ -1127,6 +1131,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <style scoped>
+.stagewrap { position: relative; }
+
 /* ---- Highlights ---- */
 .hl { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
 .hlhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

@@ -53,6 +53,10 @@ python3 studio/server.py --open
 - **On a phone**, a shoot page puts the preview first, sized so a strip of
   the shoot's thumbnails fits under it: swipe the strip and tap one to see
   it, or step with ‹ ›. The list comes back while moving or deleting files.
+- **Play / pause on the preview:** a round button sits over the bottom right
+  of the preview on the reel page (plays the reel; pauses whatever is
+  playing, the reel or a clip; ⏮ plays from the start) and the shoot page
+  (plays or pauses the clip).
 - **Highlights editor** (under a video's timeline): every ★ is a row with a
   frame from it. Tap one (or its ★ on the bar) to edit it: −1s / −0.1 / +0.1
   / +1s, *Move to* the playhead, *Play from 2s before*, *Remove*. *★ Add at*
