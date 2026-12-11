@@ -140,7 +140,7 @@ kbd {
 .field input[type='checkbox'] { width: auto; padding: 0; accent-color: var(--forest); }
 
 /* ---- shared by the shoot and reel screens ---- */
-.screen { max-width: 1440px; margin: 0 auto; padding: 16px 24px 48px; }
+.screen { max-width: 1440px; margin: 0 auto; padding: 16px 24px 48px; overflow-x: clip; }   /* never wider than the screen (a phone would zoom out to fit) */
 .screen-msg { padding: 32px 24px; }
 .headbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .back {
@@ -189,9 +189,12 @@ kbd {
 .dialog h2 { margin: 0 0 4px; color: var(--forest); }
 .dialog pre { background: var(--cream); padding: 12px; border-radius: 8px; font-size: 12px; overflow-x: auto; max-height: 50vh; white-space: pre-wrap; }
 @media (max-width: 860px) {
-  .workspace { grid-template-columns: 1fr; }
-  .editor { grid-template-columns: 1fr; }
-  .preview-col { position: static; }
+  /* minmax(0, …): a wide child (the shoot page's thumbnail strip) scrolls
+     inside its column instead of widening the page past the screen */
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .editor { grid-template-columns: minmax(0, 1fr); }
+  .preview-col { position: static; min-width: 0; }
+  .keys { display: none; }
   .cliplist { position: static; max-height: 40vh; }
 }
 .btn.primary kbd { background: transparent; color: var(--cream); border-color: currentColor; opacity: 0.8; }

@@ -1038,7 +1038,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   }
   .navbtn:disabled { opacity: 0.35; }
   .strip {
-    display: flex; gap: 6px; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 0 6px;
+    display: flex; gap: 6px; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 0 6px; min-width: 0;
     margin: 0 -16px; padding-left: 16px; padding-right: 16px; scrollbar-width: none;
   }
   .strip::-webkit-scrollbar { display: none; }
