@@ -69,6 +69,7 @@ const props = defineProps({
   posterTime: { type: Number, default: 0 },
   out: { type: Number, default: REEL },             // the shape this clip fills: a Stack reel's pane is wider than 9:16
   maxH: { type: Number, default: 0 },              // fit inside this height (a Stack pane) instead of the window's
+  capH: { type: Number, default: 0 },              // and never taller than this (a phone's shoot page: room for the strip under it)
   bindVideo: { type: Function, default: () => {} },
   // A band of the clip's full-frame framing, instead of its own framing in
   // this slot (a relay's shots, as the engine draws them): { focusX, focusY,
@@ -189,7 +190,8 @@ onBeforeUnmount(() => {
 })
 
 const box = computed(() => {
-  const w = Math.min(width.value, (props.maxH || cap.value) * boxAspect.value)
+  const tallest = props.maxH || (props.capH ? Math.min(cap.value, props.capH) : cap.value)
+  const w = Math.min(width.value, tallest * boxAspect.value)
   return { w: Math.round(w), h: Math.round(w / boxAspect.value) }
 })
 

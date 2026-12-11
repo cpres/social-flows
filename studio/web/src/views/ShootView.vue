@@ -98,7 +98,7 @@
     </section>
 
     <div class="workspace" v-else-if="media.length">
-      <aside class="cliplist" ref="listEl">
+      <aside class="cliplist" :class="{ pickingfiles: picking }" ref="listEl">
         <div v-if="picking" class="pickbar">
           <span><b>{{ picked.size }}</b> picked ·
             <button class="link" @click="pickAll(true)">All</button> ·
@@ -155,7 +155,7 @@
             :key="current.id" :media="current" :fit="current.kind === 'video' && range.layout ? range.layout : 'fill'"
             :guides="guides" muted
             :focus-x="range.focusX ?? 0.5" :focus-y="range.focusY ?? 0.5" :zoom="range.zoom || 1" :poster-time="range.start"
-            :bind-video="(el) => (player.video.value = el)"
+            :bind-video="(el) => (player.video.value = el)" :cap-h="phoneCap"
             @loaded="onLoaded" @play="player.events.onPlay" @pause="player.events.onPause"
             @error="player.events.onError" @toggle="player.toggle" @focus="setFocus"
           >
@@ -165,6 +165,32 @@
             </p>
           </ReelFrame>
           <label class="guides-toggle muted"><input type="checkbox" v-model="guides" /> Show Instagram overlays <kbd>G</kbd></label>
+          <!-- Phones: the shoot's files as a strip under the preview, in place of the list. -->
+          <div class="stripnav">
+            <button class="navbtn" :disabled="selected <= 0" @click="select(selected - 1)" aria-label="Previous">‹</button>
+            <span class="where">
+              <b>{{ selected + 1 }}</b> of {{ media.length }} · {{ clockTime(current.capturedAt) }}
+              <template v-if="current.kind === 'video'"> · {{ fmtDuration(current.duration) }}</template>
+              <template v-else> · photo</template>
+            </span>
+            <button class="navbtn" :disabled="selected >= media.length - 1" @click="select(selected + 1)" aria-label="Next">›</button>
+          </div>
+          <div class="strip" ref="stripEl">
+            <button
+              v-for="(m, i) in media" :key="m.id" class="stile"
+              :class="{ on: i === selected, used: partsOf(m.id).length > 0 }" @click="select(i)" :aria-label="m.file"
+            >
+              <img :src="api.thumb(m.folder, m.file, m.kind === 'video' ? draftOf(m).start : 0, 200)" loading="lazy" alt="" draggable="false" />
+              <span class="slen">{{ m.kind === 'video' ? fmtDuration(m.duration) : '◻' }}</span>
+              <span class="sdots" v-if="partsOf(m.id).length">
+                <i v-for="p in partsOf(m.id)" :key="p.id" :style="{ background: reelColor(p.reelId) }"></i>
+              </span>
+            </button>
+            <button class="stile more" @click="reload(true)" :disabled="refreshing" title="Look for new clips in this folder">
+              {{ refreshing ? '…' : '↻' }}
+            </button>
+          </div>
+          <p v-if="checkNote" class="muted checknote stripnote">{{ checkNote }}</p>
         </div>
 
         <div class="edit-col">
@@ -801,6 +827,25 @@ function weave() {
 // and a length suggested from how much footage there is.
 const makingReel = ref(false)
 
+// ---------------------------------------------------------------- phones
+// Under 860px wide the list gives way to a strip of thumbnails under the
+// preview, and the preview is kept short enough for the strip to show.
+const NARROW = '(max-width: 860px)'
+const narrow = ref(window.matchMedia(NARROW).matches)
+const viewH = ref(window.innerHeight)
+const onResize = () => { narrow.value = window.matchMedia(NARROW).matches; viewH.value = window.innerHeight }
+onMounted(() => window.addEventListener('resize', onResize))
+onBeforeUnmount(() => window.removeEventListener('resize', onResize))
+const phoneCap = computed(() => (narrow.value ? Math.max(260, Math.round(viewH.value * 0.52)) : 0))
+const stripEl = ref(null)
+// The file you're on stays in the middle of the strip.
+watch([selected, stripEl], () => nextTick(() => {
+  const strip = stripEl.value
+  const tile = strip?.children[selected.value]
+  if (!tile) return
+  strip.scrollTo({ left: tile.offsetLeft - (strip.clientWidth - tile.clientWidth) / 2, behavior: 'smooth' })
+}))
+
 // ---------------------------------------------------------------- pick for a reel
 // The files picked for a reel (media ids), kept for this shoot while the tab
 // is open, so looking closer at one and coming back keeps them.
@@ -978,6 +1023,51 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <style scoped>
+/* ---- Phones: a strip of the shoot's files under the preview ---- */
+.stripnav, .strip, .stripnote { display: none; }
+@media (max-width: 860px) {
+  .workspace { gap: 0; margin-top: 8px; }
+  .cliplist:not(.pickingfiles) { display: none; }
+  .preview-col { gap: 8px; }
+  .guides-toggle { order: 9; }
+  .stripnav { display: flex; align-items: center; gap: 8px; }
+  .where { flex: 1; text-align: center; font-size: 14px; }
+  .navbtn {
+    width: 40px; height: 36px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--paper); color: inherit; font-size: 22px; line-height: 1; cursor: pointer;
+  }
+  .navbtn:disabled { opacity: 0.35; }
+  .strip {
+    display: flex; gap: 6px; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 0 6px;
+    margin: 0 -16px; padding-left: 16px; padding-right: 16px; scrollbar-width: none;
+  }
+  .strip::-webkit-scrollbar { display: none; }
+  .stile {
+    position: relative; flex: none; width: 68px; aspect-ratio: 3 / 4; padding: 0; border: 0;
+    border-radius: 8px; overflow: hidden; background: var(--forest); cursor: pointer; scroll-snap-align: center;
+    outline: 3px solid transparent; outline-offset: -3px; opacity: 0.75; transition: opacity 0.12s;
+  }
+  .stile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .stile.on { outline-color: var(--sage); opacity: 1; }
+  .stile.more { display: grid; place-items: center; font-size: 22px; color: var(--sage); background: transparent; border: 1px dashed var(--line); opacity: 1; }
+  .slen {
+    position: absolute; left: 3px; bottom: 3px; font-size: 10px; font-weight: 600; padding: 0 4px;
+    border-radius: 999px; background: rgb(31 42 31 / 72%); color: var(--on-media);
+  }
+  .sdots { position: absolute; right: 3px; top: 3px; display: flex; gap: 2px; }
+  .sdots i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid rgb(255 255 255 / 70%); }
+  .stripnote { display: block; margin: 0; font-size: 12px; }
+}
+/* Phones: a smaller heading, the buttons side by side */
+@media (max-width: 640px) {
+  .headbar { gap: 8px; }
+  .headbar .title { min-width: 0; }
+  .headbar h1 { font-size: 20px; }
+  .headbar .title p { font-size: 13px; }
+  .headbar .btn { font-size: 14px; padding: 6px 10px; }
+  .libnote { flex-basis: 100%; font-size: 12px; }
+}
+
 /* ---- Pick for a reel ---- */
 .pickfor.active { outline: 2px solid var(--sage); outline-offset: 1px; }
 .choose { padding-bottom: 96px; }
