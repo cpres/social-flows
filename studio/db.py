@@ -29,6 +29,7 @@ instead of dropping out of its reels.
 import json
 import sqlite3
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -233,6 +234,7 @@ class Library:
         self.root = Path(root)
         self.home = self.root / ".studio"
         self.path = self.home / "studio.db"
+        self._scanning = threading.RLock()   # one scan at a time (two would insert the same file)
         if self.root.is_dir():
             self.home.mkdir(exist_ok=True)
             with self.connect() as db:
@@ -279,7 +281,7 @@ class Library:
         id, so its reel items follow it.
         """
         folders = self.shoot_folders() if folders is None else folders
-        with self.connect() as db:
+        with self._scanning, self.connect() as db:
             known = {r["path"]: r for r in db.execute("SELECT * FROM media")}
             on_disk = {}
             for folder in folders:

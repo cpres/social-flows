@@ -89,7 +89,8 @@ const busy = ref(false)
 const failure = ref('')
 const labelInput = ref(null)
 
-const others = computed(() => folders.value.filter((f) => f.name !== props.from))
+// Not a library day: those are only read here.
+const others = computed(() => folders.value.filter((f) => f.name !== props.from && !f.library))
 const newName = computed(() => [newDate.value, newLabel.value.trim()].filter(Boolean).join(' '))
 const clash = computed(() => newName.value === props.from || folders.value.some((f) => f.name === newName.value))
 const destName = computed(() => (mode.value === 'new' ? newName.value : target.value))

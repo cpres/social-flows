@@ -12,6 +12,8 @@ uses, live in ~/Footage/.studio/studio.db (see db.py). Exporting a reel writes
 FOOTAGE_DIR overrides the footage root (default ~/Footage).
 RENDER_DIR sets where rendered videos go (default ~/Movies/Footage Studio).
 DOWNLOADS_DIR is where AirDrop drops things, for Import (default ~/Downloads).
+LIBRARY_DIR is a photo library laid out in day folders (<year>/<YYYY-MM-DD>, as
+Immich keeps it), read-only: each day is linked into the footage root as a shoot.
 """
 
 import argparse
@@ -98,6 +100,7 @@ ROOT = Path(os.environ.get("FOOTAGE_DIR", "~/Footage")).expanduser().resolve()
 RENDERS = Path(os.environ.get("RENDER_DIR", "~/Movies/Footage Studio")).expanduser()
 CACHE = Path("~/.cache/footage-studio").expanduser()
 DOWNLOADS = Path(os.environ.get("DOWNLOADS_DIR", "~/Downloads")).expanduser().resolve()
+LIBRARY = Path(os.environ["LIBRARY_DIR"]).expanduser().resolve() if os.environ.get("LIBRARY_DIR") else None
 SIDECAR = ".studio.json"
 # What a part can lead into the next with ('' = the reel's default).
 TRANSITIONS = ("", "cut", "flash", "whip", "zoom", "dissolve", "dip")   # per-folder trims from the first version of the studio
@@ -122,9 +125,13 @@ app = FastAPI(title="Footage Studio")
 # ---------------------------------------------------------------- helpers
 
 def resolve(*parts):
-    """Resolve a path under ROOT, refusing anything that escapes it."""
-    path = ROOT.joinpath(*parts).resolve()
+    """A path under ROOT, refusing anything that escapes it. A day linked in
+    from the library (LIBRARY_DIR) stays a path under ROOT, through its link."""
+    path = Path(os.path.normpath(ROOT.joinpath(*parts)))
     if path != ROOT and ROOT not in path.parents:
+        raise HTTPException(404)
+    real = path.resolve()
+    if real != ROOT and ROOT not in real.parents and not in_library(real):
         raise HTTPException(404)
     if not path.exists():
         raise HTTPException(404, f"Not found: {'/'.join(parts)}")
@@ -331,6 +338,59 @@ def pane_of(v):
     return v or ""
 
 
+def in_library(path):
+    """Whether a file or folder is in the (read-only) library, through a link or not."""
+    if not LIBRARY:
+        return False
+    real = Path(path).resolve()
+    return real == LIBRARY or LIBRARY in real.parents
+
+
+def not_library(folder):
+    """Refuse to change anything in a day from the library: its files are the
+    originals, kept by the photo library, and are only read here."""
+    if in_library(folder):
+        raise HTTPException(400, f"'{Path(folder).name}' is a day in your photo library, which is only "
+                                 "read here (its files are the originals). Use them in a reel as they are, "
+                                 "or bring new files into a shoot folder of its own.")
+
+
+DAY_NAME = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def library_days():
+    """The library's day folders: <year>/<YYYY-MM-DD> (or <YYYY-MM-DD> at its top)."""
+    if not LIBRARY or not LIBRARY.is_dir():
+        return []
+    days = []
+    for d in LIBRARY.iterdir():
+        if not d.is_dir() or d.name.startswith("."):
+            continue
+        if DAY_NAME.fullmatch(d.name):
+            days.append(d)
+        elif re.fullmatch(r"\d{4}", d.name):
+            days += [x for x in d.iterdir() if x.is_dir() and DAY_NAME.fullmatch(x.name)]
+    return days
+
+
+def link_library():
+    """Link each library day into ROOT (ROOT/2026-10-25 -> the library's
+    folder), so it opens like any shoot. A day that already has a folder of
+    that name in ROOT is left as it is; links to days gone from the library go."""
+    if not LIBRARY or not ROOT.is_dir():
+        return
+    for day in library_days():
+        link = ROOT / day.name
+        if not link.exists() and not link.is_symlink():
+            try:
+                link.symlink_to(day, target_is_directory=True)
+            except OSError:
+                pass
+    for p in ROOT.iterdir():
+        if p.is_symlink() and not p.exists() and str(os.readlink(p)).startswith(str(LIBRARY)):
+            p.unlink(missing_ok=True)
+
+
 def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "reel"
 
@@ -362,7 +422,10 @@ def list_folders():
     if not ROOT.is_dir():
         return {"root": str(ROOT), "folders": [], "reels": [], "drafts": [],
                 "error": f"{ROOT} does not exist"}
-    lib.scan()
+    link_library()
+    # Library days are scanned a page at a time (/api/days) and in the
+    # background (warm_days), not all at once here.
+    lib.scan([d for d in lib.shoot_folders() if not in_library(d)])
     folders = []
     with lib.connect() as db:
         for d in lib.shoot_folders():
@@ -382,6 +445,7 @@ def list_folders():
                 "cover": cover["name"] if cover else None,
                 "coverTime": round(cover["duration"] * 0.3, 2) if cover else 0,
                 "usedCount": used,
+                "library": in_library(d),
             })
         reels = reel_summaries(db)
         drafts = draft_summaries(db)
@@ -389,6 +453,83 @@ def list_folders():
     folders.sort(key=lambda f: (f["name"][:10] if f["name"][:4].isdigit() else "",
                                 f["lastModified"]), reverse=True)
     return {"root": str(ROOT), "folders": folders, "reels": reels, "drafts": drafts}
+
+
+def day_order(d):
+    """Newest day first; on one day, a plain date before a named shoot."""
+    return (d.name[:10], d.name[10:] == "")
+
+
+def day_summary(db, d):
+    """One day (or dated shoot) for the Days list: counts, the time it spans,
+    and its first and last shot."""
+    rows = db.execute("SELECT * FROM media WHERE folder = ? AND missing = 0 "
+                      f"ORDER BY {SHOT_TIME}, id", (d.name,)).fetchall()
+    videos = [r for r in rows if r["kind"] == "video"]
+    used = db.execute("""SELECT COUNT(DISTINCT i.media_id) FROM reel_items i
+                         JOIN media m ON m.id = i.media_id WHERE m.folder = ?""",
+                      (d.name,)).fetchone()[0]
+
+    def shot(r):
+        # A video shows a frame 30% in; t is rounded as the thumbnail URL rounds it.
+        return {"name": r["name"], "kind": r["kind"],
+                "t": round(r["duration"] * 0.3, 1) if r["kind"] == "video" else 0,
+                "at": r["moved_at"] or r["captured_at"]} if r else None
+    return {
+        "name": d.name, "date": d.name[:10], "label": d.name[10:].strip(" -_·"),
+        "clipCount": len(videos), "photoCount": len(rows) - len(videos),
+        "totalDuration": round(sum(r["duration"] for r in videos), 1),
+        "first": shot(rows[0] if rows else None),
+        "last": shot(rows[-1] if len(rows) > 1 else None),
+        "usedCount": used, "library": in_library(d),
+    }
+
+
+@app.get("/api/days")
+def list_days(offset: int = 0, limit: int = 12):
+    """Shoots as a list of days, newest first, a page at a time: only the
+    days on the page are scanned. Folders not named for a day come with the
+    first page, as `others`."""
+    if not ROOT.is_dir():
+        return {"root": str(ROOT), "days": [], "total": 0, "next": None, "others": [],
+                "error": f"{ROOT} does not exist"}
+    link_library()
+    folders = lib.shoot_folders()
+    dated = sorted((d for d in folders if DAY_NAME.match(d.name)), key=day_order, reverse=True)
+    limit = max(1, min(limit, 60))
+    page = dated[offset:offset + limit]
+    others = [d for d in folders if not DAY_NAME.match(d.name)] if offset == 0 else []
+    lib.scan(page + others)
+    with lib.connect() as db:
+        days = [day_summary(db, d) for d in page]
+        others = [o for o in (day_summary(db, d) for d in sorted(others, key=lambda d: d.name.lower()))
+                  if o["first"]]   # empty working folders (inbox, renders, ...) aren't shown
+    end = offset + len(page)
+    return {"root": str(ROOT), "days": days, "total": len(dated),
+            "next": end if end < len(dated) else None, "others": others}
+
+
+def warm_days():
+    """In the background at start: scan every day, newest first, and make its
+    two thumbnails, so scrolling the Days list never waits on them."""
+    try:
+        link_library()
+        dated = sorted((d for d in lib.shoot_folders() if DAY_NAME.match(d.name)), key=day_order, reverse=True)
+        for d in dated:
+            try:
+                lib.scan([d])
+                with lib.connect() as db:
+                    day = day_summary(db, d)
+                for s in (day["first"], day["last"]):
+                    if s:
+                        thumb_file(d / s["name"], s["t"], DAY_THUMB_W)
+            except Exception as e:   # one bad day shouldn't stop the rest
+                print(f"  Couldn't read {d.name}: {e}")
+    except Exception as e:
+        print(f"  Couldn't read the days: {e}")
+
+
+DAY_THUMB_W = 480   # what the Days list asks for (Home.vue)
 
 
 @app.get("/api/folders/{name}")
@@ -412,7 +553,7 @@ def get_folder(name: str):
     content = content_of([{"kind": m["kind"], "duration": m["duration"]} for m in media])
     return {"name": name, "path": str(folder), "media": media, "items": items, "reels": reels,
             "hasSidecar": (folder / SIDECAR).exists(), "draftAt": draft_at, "cover": cover,
-            "intent": intent, "content": content}
+            "intent": intent, "content": content, "library": in_library(folder)}
 
 
 TEASER_SECONDS = 3.0   # a cover's moment at the start of a reel (relay.MIN_SCENE: nothing shorter)
@@ -1027,6 +1168,7 @@ def move_files(name: str, body: dict = Body(...)):
     with nothing in it is removed.
     """
     src = resolve(name)
+    not_library(src)
     to = (body.get("to") or "").strip()
     if not folder_name_ok(to):
         raise HTTPException(400, "Give the folder a name (no slashes or colons)")
@@ -1042,6 +1184,7 @@ def move_files(name: str, body: dict = Body(...)):
         dest.mkdir()
     elif not dest.is_dir():
         raise HTTPException(404, f"No folder called '{to}'")
+    not_library(dest)
 
     lib.scan([src])   # so every file has its row before it moves
     moved, failed = [], []
@@ -1110,6 +1253,7 @@ def delete_files(name: str, body: dict = Body(...)):
     count comes back as `parts`. A folder left with nothing in it is removed.
     """
     src = resolve(name)
+    not_library(src)
     paths = [resolve(name, f) for f in body.get("files") or []]
     if not paths:
         raise HTTPException(400, "Pick at least one file to delete")
@@ -3509,6 +3653,7 @@ def open_dest(name, create):
         dest.mkdir()
     elif not dest.is_dir():
         raise HTTPException(404, f"No folder called '{name}'")
+    not_library(dest)
     return dest
 
 
@@ -3900,6 +4045,9 @@ def main():
     if not DIST.is_dir():
         print("Front end not built yet: cd studio/web && npm install && npm run build")
     print(f"\n  Footage Studio — {ROOT}\n  http://localhost:{args.port}\n")
+    if LIBRARY:
+        print(f"  Days from the library: {LIBRARY} (read-only)\n")
+    threading.Thread(target=warm_days, daemon=True).start()
     if args.open:
         import webbrowser
         webbrowser.open(f"http://localhost:{args.port}")

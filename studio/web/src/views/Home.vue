@@ -57,72 +57,120 @@
       </button>
 
       <div class="head shoots">
-        <h1>Shoots</h1>
-        <p class="muted" v-if="folders.length">
-          {{ folders.length }} folders · {{ fmtDuration(totalFootage) }} of video
-        </p>
-        <button class="refresh inline" @click="load" :disabled="refreshing">
-          ↻ {{ refreshing ? 'Checking…' : 'Refresh' }}
-        </button>
-        <button class="btn primary import" @click="importing = true">
-          ⇣ Import from Downloads
-          <span class="count" v-if="waiting" :title="`${waiting} new from today`">{{ waiting }}</span>
-        </button>
-        <button class="btn import" @click="fromGoogle = true" title="Pick photos and videos (an album's, say) in Google Photos">
-          ⇣ Import from Google Photos
-        </button>
+        <h1>Days</h1>
+        <p class="muted" v-if="dayTotal">{{ dayTotal }} day{{ dayTotal === 1 ? '' : 's' }}</p>
+        <div class="actions">
+          <button class="refresh inline" @click="load" :disabled="refreshing">
+            ↻ {{ refreshing ? 'Checking…' : 'Refresh' }}
+          </button>
+          <button class="btn primary import" @click="importing = true">
+            ⇣ Import from Downloads
+            <span class="count" v-if="waiting" :title="`${waiting} new from today`">{{ waiting }}</span>
+          </button>
+          <button class="btn import" @click="fromGoogle = true" title="Pick photos and videos (an album's, say) in Google Photos">
+            ⇣ Google Photos
+          </button>
+        </div>
       </div>
-      <p v-if="!folders.length" class="notice">
-        No folders in <code>{{ root }}</code> yet. AirDrop clips from your phone and
+      <p v-if="!days.length && !others.length && !loadingDays" class="notice">
+        No days in <code>{{ root }}</code> yet. AirDrop clips from your phone and
         <button class="link" @click="importing = true">import them</button>, or make a folder per
         shoot (e.g. <code>2026-09-24</code>) and drop the clips in.
       </p>
-      <div class="grid">
+
+      <!-- Every day, newest first, a page at a time as you scroll. Each row
+           shows the day's first and last shot, and what's in it. -->
+      <section v-for="m in months" :key="m.key" class="month">
+        <h2 class="monthhead">
+          {{ m.title }} <span class="muted">· {{ m.days.length }}{{ m.more ? '+' : '' }} day{{ m.days.length === 1 && !m.more ? '' : 's' }}</span>
+        </h2>
         <RouterLink
-          v-for="f in folders" :key="f.name"
-          :to="`/shoot/${encodeURIComponent(f.name)}`" class="card"
+          v-for="d in m.days" :key="d.name"
+          :to="`/shoot/${encodeURIComponent(d.name)}`" class="day"
         >
-          <div class="cover">
-            <img v-if="f.cover" :src="api.thumb(f.name, f.cover, f.coverTime, 640)" loading="lazy" alt="" />
-            <div v-else class="empty">empty</div>
-            <span class="badge" v-if="f.totalDuration">{{ fmtDuration(f.totalDuration) }}</span>
-            <span class="badge used" v-if="f.usedCount">{{ f.usedCount }} in reels</span>
+          <div class="shots" :class="{ one: !d.last }">
+            <div v-for="(s, i) in [d.first, d.last].filter(Boolean)" :key="i" class="shot">
+              <img :src="api.thumb(d.name, s.name, s.t, 480)" loading="lazy" alt="" />
+              <span class="cap">{{ i ? 'last' : (d.last ? 'first' : '') }}<template v-if="s.at">{{ (i || d.last) ? ' · ' : '' }}{{ clockTime(s.at) }}</template></span>
+              <span v-if="s.kind === 'video'" class="play">▶</span>
+            </div>
+            <div v-if="!d.first" class="shot empty">empty</div>
           </div>
-          <div class="meta">
-            <h2>{{ folderTitle(f.name) }}</h2>
-            <p class="muted">
-              <span v-if="folderTitle(f.name) !== f.name" class="raw">{{ f.name }} · </span>
-              {{ f.clipCount }} clip{{ f.clipCount === 1 ? '' : 's' }}
-              <template v-if="f.photoCount"> · {{ f.photoCount }} photo{{ f.photoCount === 1 ? '' : 's' }}</template>
-            </p>
+          <div class="info">
+            <div class="col when">
+              <span class="dnum">{{ dayNum(d.date) }}</span>
+              <span class="dname">
+                <b>{{ weekday(d.date) }}</b>
+                <span class="muted">{{ monthDay(d.date) }}</span>
+              </span>
+              <span v-if="d.label" class="label">{{ d.label }}</span>
+            </div>
+            <div class="col">
+              <span class="k">Footage</span>
+              <span class="v">
+                {{ d.clipCount }} clip{{ d.clipCount === 1 ? '' : 's' }}<template v-if="d.photoCount"> · {{ d.photoCount }} photo{{ d.photoCount === 1 ? '' : 's' }}</template>
+              </span>
+              <span class="muted" v-if="d.totalDuration">{{ fmtDuration(d.totalDuration) }} of video</span>
+            </div>
+            <div class="col" v-if="d.first && d.last">
+              <span class="k">Shot</span>
+              <span class="v">{{ clockTime(d.first.at) }} – {{ clockTime(d.last.at) }}</span>
+              <span class="muted">{{ spanOf(d) }}</span>
+            </div>
+            <div class="col" v-if="d.usedCount">
+              <span class="k">In reels</span>
+              <span class="v used">{{ d.usedCount }} file{{ d.usedCount === 1 ? '' : 's' }}</span>
+            </div>
+            <span class="chev" aria-hidden="true">›</span>
           </div>
         </RouterLink>
+      </section>
+      <div ref="sentinel" class="sentinel">
+        <p v-if="loadingDays" class="muted">Loading more days…</p>
+        <p v-else-if="dayError" class="notice">{{ dayError }} <button class="link" @click="more">Try again</button></p>
       </div>
-      <button class="refresh bottom" @click="load" :disabled="refreshing">
-        ↻ {{ refreshing ? 'Checking for new footage…' : 'Check for new footage' }}
-      </button>
+
+      <template v-if="others.length">
+        <h2 class="monthhead">Other folders</h2>
+        <RouterLink
+          v-for="d in others" :key="d.name"
+          :to="`/shoot/${encodeURIComponent(d.name)}`" class="day small"
+        >
+          <div class="shots one">
+            <div class="shot"><img :src="api.thumb(d.name, d.first.name, d.first.t, 480)" loading="lazy" alt="" /></div>
+          </div>
+          <div class="info">
+            <div class="col when"><b class="fname">{{ d.name }}</b></div>
+            <div class="col">
+              <span class="k">Footage</span>
+              <span class="v">{{ d.clipCount }} clip{{ d.clipCount === 1 ? '' : 's' }}<template v-if="d.photoCount"> · {{ d.photoCount }} photo{{ d.photoCount === 1 ? '' : 's' }}</template></span>
+            </div>
+            <span class="chev" aria-hidden="true">›</span>
+          </div>
+        </RouterLink>
+      </template>
     </template>
     <NewReelDialog v-if="makingReel" :folders="folders" @close="makingReel = false" />
     <ImportDialog
-      v-if="importing" :folders="folders" :root="root"
+      v-if="importing" :folders="writable" :root="root"
       @close="importing = false" @imported="imported"
     />
     <GooglePhotosImport
-      v-if="fromGoogle" :folders="folders" :root="root"
+      v-if="fromGoogle" :folders="writable" :root="root"
       @close="fromGoogle = false" @imported="importedFromGoogle"
     />
   </main>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import GooglePhotosImport from '../components/GooglePhotosImport.vue'
 import ImportDialog from '../components/ImportDialog.vue'
 import NewReelDialog from '../components/NewReelDialog.vue'
 import { useRefreshOnFocus } from '../refresh'
-import { fmtDuration, fmtTime, folderTitle, reelColor, savedAt } from '../time'
+import { clockTime, fmtDuration, fmtTime, folderTitle, reelColor, savedAt } from '../time'
 
 const emit = defineEmits(['root'])
 const router = useRouter()
@@ -138,16 +186,107 @@ const editing = (r) => drafts.value.find((d) => d.reelId === r.id)
 const root = ref('')
 const error = ref('')
 const loading = ref(true)
-const totalFootage = computed(() => folders.value.reduce((a, f) => a + f.totalDuration, 0))
+// Imports go into shoot folders of their own, never a library day (read only).
+const writable = computed(() => folders.value.filter((f) => !f.library))
 
 const refreshing = ref(false)
 const importing = ref(false)
 const fromGoogle = ref(false)
 const waiting = ref(0)   // photos and videos from today in Downloads, not yet imported
 
+// ---- Days: a page at a time as the list scrolls ----------------------------
+const days = ref([])
+const others = ref([])
+const dayTotal = ref(0)
+const nextOffset = ref(0)   // null: every day is loaded
+const loadingDays = ref(false)
+const dayError = ref('')
+const sentinel = ref(null)
+const PAGE = 12
+
+// Newest first; on one day, the plain date before a named shoot.
+const dayOrder = (a, b) => (b.date + (b.label ? '0' : '1')).localeCompare(a.date + (a.label ? '0' : '1'))
+
+async function more() {
+  if (loadingDays.value || nextOffset.value === null) return
+  loadingDays.value = true
+  dayError.value = ''
+  try {
+    const r = await api.days(nextOffset.value, PAGE)
+    const seen = new Set(days.value.map((d) => d.name))
+    days.value = [...days.value, ...r.days.filter((d) => !seen.has(d.name))]
+    if (nextOffset.value === 0) others.value = r.others
+    dayTotal.value = r.total
+    nextOffset.value = r.next
+    if (r.error) error.value = r.error
+  } catch (e) {
+    dayError.value = `Couldn't load more days: ${e.message}`
+  } finally {
+    loadingDays.value = false
+  }
+  // Still on screen (a tall window, or a short page): keep going.
+  requestAnimationFrame(() => { if (sentinelVisible) more() })
+}
+
+// Refresh: the newest page again, merged in (new days at the top, counts
+// brought up to date), without losing how far down the list you are.
+async function refreshDays() {
+  if (nextOffset.value === 0 && !days.value.length) return more()
+  try {
+    const r = await api.days(0, PAGE)
+    const fresh = new Map(r.days.map((d) => [d.name, d]))
+    const kept = days.value.filter((d) => !fresh.has(d.name))
+    days.value = [...kept, ...r.days].sort(dayOrder)
+    others.value = r.others
+    if (r.total !== dayTotal.value && nextOffset.value !== null) nextOffset.value += r.total - dayTotal.value
+    dayTotal.value = r.total
+  } catch { /* the next scroll tries again */ }
+}
+
+let observer = null
+let sentinelVisible = false
+onMounted(() => {
+  observer = new IntersectionObserver(([e]) => {
+    sentinelVisible = e.isIntersecting
+    if (sentinelVisible) more()
+  }, { rootMargin: '1200px 0px' })
+})
+// The sentinel only exists once the page has loaded.
+const watchSentinel = () => requestAnimationFrame(() => { if (sentinel.value && observer) observer.observe(sentinel.value) })
+onBeforeUnmount(() => observer?.disconnect())
+
+// Grouped by month, each with its own heading.
+const months = computed(() => {
+  const out = []
+  for (const d of days.value) {
+    const key = d.date.slice(0, 7)
+    if (out.at(-1)?.key !== key) {
+      const [y, m] = key.split('-').map(Number)
+      out.push({ key, title: new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), days: [] })
+    }
+    out.at(-1).days.push(d)
+  }
+  // The last month shown may go on past what's loaded.
+  if (out.length && nextOffset.value !== null) out.at(-1).more = true
+  return out
+})
+
+const asDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d) }
+const dayNum = (iso) => asDate(iso).getDate()
+const weekday = (iso) => asDate(iso).toLocaleDateString(undefined, { weekday: 'long' })
+const monthDay = (iso) => asDate(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+function spanOf(d) {
+  const mins = Math.round((d.last.at - d.first.at) / 60)
+  if (mins < 1) return 'all at once'
+  if (mins < 60) return `over ${mins} min`
+  const h = Math.floor(mins / 60), m = mins % 60
+  return `over ${h}h${m ? ` ${m}m` : ''}`
+}
+
 async function load() {
   if (refreshing.value) return
   refreshing.value = true
+  refreshDays()
   try {
     const data = await api.home()
     folders.value = data.folders
@@ -162,6 +301,7 @@ async function load() {
   } finally {
     loading.value = false
     refreshing.value = false
+    watchSentinel()
   }
 }
 onMounted(load)
@@ -208,8 +348,8 @@ const makingReel = ref(false)
 .page { max-width: 1280px; margin: 0 auto; padding: 32px 24px 64px; }
 .head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
 .head.shoots { margin-top: 44px; }
-.refresh.inline { width: auto; margin-left: auto; }
-.import + .import { margin-left: -8px; }
+.actions { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; align-items: center; }
+.refresh.inline { width: auto; margin: 0; }
 .import { display: inline-flex; align-items: center; gap: 8px; }
 .import .count {
   background: var(--sage); color: var(--on-sage); border-radius: 999px; font-size: 12px;
@@ -219,7 +359,6 @@ const makingReel = ref(false)
   border: 0; background: none; padding: 0; color: var(--forest); font-weight: 600; cursor: pointer;
   text-decoration: underline; text-underline-offset: 2px;
 }
-.refresh.bottom { margin-top: 20px; }
 h1 { margin: 0; font-size: 26px; color: var(--forest); }
 .head p { margin: 0; }
 .notice { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
@@ -258,5 +397,87 @@ h1 { margin: 0; font-size: 26px; color: var(--forest); }
 .meta { padding: 12px 14px 14px; }
 h2 { margin: 0 0 4px; font-size: 17px; }
 .meta p { margin: 0; font-size: 13px; }
-.raw { font-family: ui-monospace, monospace; font-size: 12px; }
+
+/* ---- Days ---- */
+.month { margin-bottom: 8px; }
+.monthhead {
+  position: sticky; top: 0; z-index: 2; margin: 0; padding: 14px 2px 10px;
+  font-size: 15px; font-weight: 700; color: var(--forest); background: var(--cream);
+}
+.monthhead .muted { font-weight: 500; font-size: 13px; }
+.day {
+  display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: stretch;
+  padding: 12px; margin-bottom: 12px; background: var(--paper); border-radius: var(--radius);
+  box-shadow: var(--shadow); color: inherit; text-decoration: none;
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+.day:hover { transform: translateY(-1px); box-shadow: 0 6px 24px rgb(31 42 31 / 14%); }
+.shots { display: grid; grid-template-columns: repeat(2, 200px); gap: 6px; }
+.shots.one { grid-template-columns: 406px; }
+.day.small .shots.one { grid-template-columns: 120px; }
+.shot {
+  position: relative; aspect-ratio: 4 / 5; overflow: hidden; border-radius: 8px; background: var(--forest);
+}
+.shots.one .shot { aspect-ratio: 406 / 250; }
+.day.small .shots.one .shot { aspect-ratio: 4 / 5; }
+.shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot.empty { display: grid; place-items: center; color: var(--sage); }
+.cap {
+  position: absolute; left: 6px; bottom: 6px; font-size: 11px; font-weight: 600;
+  background: rgb(31 42 31 / 72%); color: var(--on-media); padding: 1px 7px; border-radius: 999px;
+}
+.cap:empty { display: none; }
+.play {
+  position: absolute; right: 6px; top: 6px; font-size: 10px; width: 20px; height: 20px;
+  display: grid; place-items: center; border-radius: 50%;
+  background: rgb(31 42 31 / 72%); color: var(--on-media);
+}
+.info {
+  display: grid; grid-template-columns: minmax(150px, 1.3fr) repeat(3, minmax(110px, 1fr)) 20px;
+  gap: 16px; align-content: center; min-width: 0;
+}
+.col { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 14px; }
+.col .k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.col .v { font-weight: 600; }
+.col .muted { font-size: 13px; }
+.v.used { color: var(--forest); }
+.when { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.dnum { font-size: 40px; font-weight: 700; line-height: 1; color: var(--forest); min-width: 1.3em; }
+.dname { display: flex; flex-direction: column; }
+.dname b { font-size: 16px; }
+.label {
+  flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--forest);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fname { font-size: 16px; }
+.chev { grid-column: -2; align-self: center; font-size: 28px; color: var(--muted); }
+.sentinel { min-height: 40px; padding: 8px 0 24px; text-align: center; }
+
+/* Narrower: the information stacks beside the shots. */
+@media (max-width: 1000px) {
+  .info { grid-template-columns: 1fr; gap: 10px; align-content: center; }
+  .chev { display: none; }
+}
+/* Phones: the two shots side by side, taking most of the row. */
+@media (max-width: 640px) {
+  .page { padding: 16px 12px 48px; }
+  .head { gap: 10px; }
+  .actions { margin-left: 0; width: 100%; }
+  .actions .btn { flex: 1; justify-content: center; }
+  .actions .refresh.inline { flex-basis: 100%; }
+  .grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .day { gap: 12px; padding: 8px; grid-template-columns: 62% 1fr; }
+  .shots { grid-template-columns: 1fr 1fr; gap: 4px; }
+  .shot { aspect-ratio: 3 / 4; }
+  .shots.one { grid-template-columns: 1fr; }
+  .shots.one .shot { aspect-ratio: 3 / 2; }
+  .day.small { grid-template-columns: 90px 1fr; }
+  .day.small .shots.one { grid-template-columns: 1fr; }
+  .day.small .shots.one .shot { aspect-ratio: 4 / 5; }
+  .cap { font-size: 10px; left: 4px; bottom: 4px; padding: 1px 5px; }
+  .dnum { font-size: 30px; }
+  .dname b { font-size: 14px; }
+  .col { font-size: 13px; }
+  .col .muted { font-size: 12px; }
+}
 </style>

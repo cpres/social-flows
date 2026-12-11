@@ -26,6 +26,11 @@ as a newer one is installed. The first run creates a Python environment in `stud
 packages and builds the web app; later runs start straight away.
 `./studio/run.sh --port 9000` picks another port, and
 `FOOTAGE_DIR=/some/other/dir ./studio/run.sh` points it at another folder.
+`LIBRARY_DIR` adds a photo library kept in day folders (`<year>/<YYYY-MM-DD>`,
+as Immich stores it, e.g. `/mnt/immich/library/cypress`): each day is linked
+into the footage folder (`2026-10-25 -> …/2026/2026-10-25`) and opens like a
+shoot. The library is only read: its days can't be moved, deleted from or
+imported into (imports make a shoot folder of their own).
 
 Manual alternative (delete any `.venv` made with an older Python first):
 
@@ -38,9 +43,14 @@ python3 studio/server.py --open
 
 ## How it works
 
-- **Home** shows your **Reels** (concepts) above your **Shoots** (the date
-  folders in `~/Footage`, newest first).
-- **Import from Downloads** (next to *Shoots*) brings in what you AirDropped
+- **Home** shows your **Reels** (concepts) above your **Days**: every
+  date-named folder, newest first, under month headings, loading more as you
+  scroll. Each day is a row with its first and last shot side by side, then
+  what's in it (clips, photos, minutes of video), when it was shot (first to
+  last) and how many of its files are in reels. Folders not named for a day
+  are listed after, under *Other folders* (empty ones aren't shown). On a
+  phone the shots take most of the row and the details stack beside them.
+- **Import from Downloads** (next to *Days*) brings in what you AirDropped
   from your phone. It lists the photos and videos that landed in `~/Downloads`
   over the last month, grouped by the day they arrived, starting on today (the
   button shows how many new ones are waiting). Everything new from that day is

@@ -36,6 +36,7 @@ const send = (method, url, body, init = {}) =>
 export const api = {
   // Shoot folders.
   home: () => get('/api/folders'),
+  days: (offset = 0, limit = 12) => get(withQuery('/api/days', { offset, limit })),
   folder: (name) => get(path`/api/folders/${name}`),
   folderToReel: (name, reelName, opts = {}) => send('POST', path`/api/folders/${name}/to-reel`, { name: reelName, ...opts }),
   // A Relay reel from a folder at each dial setting: { photo, cap, quiet } -> { plans: [{ dial, stats, bar }], approx }.

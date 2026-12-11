@@ -25,9 +25,11 @@
         :initial-style="intent?.style || ''" :initial-target="intent?.target ?? undefined" @close="makingReel = false"
       />
       <button
+        v-if="!library"
         class="btn" :class="{ active: picking }" @click="picking ? stopPicking() : startPicking()" :disabled="!media.length"
         title="Move clips or photos into another shoot folder, or delete them"
       >↪ Move or delete files</button>
+      <span v-else class="muted libnote" title="These are the originals, kept by your photo library: they're only read here">From your photo library</span>
     </section>
     <p v-if="imported?.length && !picking" class="justin muted">
       Just imported {{ imported.length }} file{{ imported.length === 1 ? '' : 's' }} here.
@@ -366,7 +368,9 @@ function apply(data) {
   intent.value = data.intent || null
   content.value = data.content || null
   cover.value = data.cover ?? null
+  library.value = !!data.library
 }
+const library = ref(false)   // a day in the photo library: read only, so no moving or deleting
 
 onMounted(async () => {
   try {
@@ -917,4 +921,5 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .unmove:hover { border-color: var(--sage); }
 .coverrow { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .checknote { margin: 2px 4px 6px; font-size: 12px; text-align: center; }
+.libnote { font-size: 13px; align-self: center; }
 </style>

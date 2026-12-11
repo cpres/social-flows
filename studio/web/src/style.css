@@ -100,6 +100,12 @@ button, input, select { font: inherit; color: inherit; }
 .nav a { font-size: 14px; padding: 4px 10px; border-radius: 8px; opacity: 0.75; }
 .nav a:hover { opacity: 1; background: rgb(255 255 255 / 8%); }
 .nav a.on { opacity: 1; background: rgb(255 255 255 / 14%); font-weight: 600; }
+@media (max-width: 640px) {
+  .topbar { padding: 10px 12px; gap: 10px; flex-wrap: wrap; }
+  .root { display: none; }
+  .nav { margin-left: 0; }
+  .themes { margin-left: auto; }
+}
 .themes { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgb(255 255 255 / 10%); }
 .themes button {
   border: 0; background: transparent; color: inherit; font-size: 12px; padding: 3px 10px;
