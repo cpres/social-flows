@@ -14,12 +14,13 @@
         </select>
       </label>
 
+      <p v-if="only" class="content">From the {{ only.length }} file{{ only.length === 1 ? '' : 's' }} you picked.</p>
       <p v-if="contentSummary" class="content">{{ contentSummary }}</p>
       <span class="muted">What style?</span>
       <div class="styles">
         <button
-          v-for="st in STYLES" :key="st.v" class="style" :class="{ active: style === st.v }" :disabled="st.footage && !source"
-          @click="style = st.v" :title="st.footage && !source ? 'Start this from a shoot' : ''"
+          v-for="st in STYLES" :key="st.v" class="style" :class="{ active: style === st.v }" :disabled="(st.footage && !source) || (only && st.v === 'weave')"
+          @click="style = st.v" :title="st.footage && !source ? 'Start this from a shoot' : only && st.v === 'weave' ? 'Weave uses the whole shoot' : ''"
         >
           <span class="strip">
             <span v-for="(f, i) in st.frames" :key="i" class="mini" :class="f"><i></i><i></i></span>
@@ -112,7 +113,7 @@
         </div>
         <div v-else class="tbtns">
           <button class="btn small" :disabled="!files.length" @click="leaving = true">Choose what's in…</button>
-          <small class="muted">{{ exclude.length + excludeAt.length ? `${count(exclude.length + excludeAt.length, 'thing', 'things')} left out of the flow` : 'every clip and photo from the shoot is in' }}</small>
+          <small class="muted">{{ exclude.length + excludeAt.length ? `${count(exclude.length + excludeAt.length, 'thing', 'things')} left out of the flow` : only ? `all ${only.length} you picked are in` : 'every clip and photo from the shoot is in' }}</small>
         </div>
         <p v-if="summary" class="estimate">
           {{ summary }}<i v-if="plan.stats.limitedBy === 'photos'" class="limited">Mostly photos, so splits stay short.</i>
@@ -157,6 +158,8 @@ const props = defineProps({
   initialStyle: { type: String, default: '' },
   initialTarget: { type: Number, default: undefined },
   content: { type: Object, default: null },   // the shoot's { videoSeconds, photoCount, suggestedTarget }
+  // Just these of the shoot's files (media ids), picked on the shoot page; null: all of them.
+  only: { type: Array, default: null },
 })
 defineEmits(['close'])
 const router = useRouter()
@@ -201,7 +204,8 @@ watch(source, async (f) => {
   if (!f) return
   try {
     const d = await api.folder(f)
-    files.value = d.media.filter((m) => !m.missing).sort((a, b) => (a.capturedAt || 0) - (b.capturedAt || 0))
+    const picked = props.only && new Set(props.only)
+    files.value = d.media.filter((m) => !m.missing && (!picked || picked.has(m.id))).sort((a, b) => (a.capturedAt || 0) - (b.capturedAt || 0))
   } catch { /* the list just stays empty */ }
 }, { immediate: true })
 // How much is split, 1 (never) to 10 (whenever two things are there to share
@@ -222,7 +226,7 @@ watch([source, style, photo, cap, most, quiet, target, around, exclude, excludeA
     try {
       const r = await api.relayPlan(source.value, { photo: photo.value, cap: cap.value || null, most: most.value, quiet: !target.value && quiet.value,
                                                          target: target.value || null, around: around.value, exclude: exclude.value,
-                                                         excludeAt: excludeAt.value })
+                                                         excludeAt: excludeAt.value, only: props.only })
       if (n === asked) { plans.value = r.plans; approx.value = r.approx }
     } catch { if (n === asked) plans.value = [] }
   }, 150)
@@ -287,7 +291,8 @@ async function make(anyway = false) {
                                                                   cap: cap.value || null, most: most.value, quiet: !target.value && quiet.value,
                                                                   around: around.value, exclude: style.value === 'relay' ? exclude.value : [],
                                                                   excludeAt: style.value === 'relay' ? excludeAt.value : [],
-                                                                  target: style.value === 'relay' ? target.value || null : null })
+                                                                  target: style.value === 'relay' ? target.value || null : null,
+                                                                  only: props.only })
       : await api.createReel(name.value.trim())
     router.push(`/reel/${r.id}`)
   } catch (e) {

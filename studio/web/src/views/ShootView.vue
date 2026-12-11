@@ -17,9 +17,19 @@
         v-if="draftAt" class="btn" @click="weave"
         :title="`Pick up the weave you started (saved ${savedAt(draftAt)})`"
       >⧉ Continue weave draft</button>
+      <button
+        class="btn primary pickfor" :class="{ active: choosing }" :disabled="!media.length"
+        @click="choosing ? (choosing = false) : startChoosing()"
+        title="Tap the clips and photos you want, then make a reel from just those"
+      >✓ Pick for a reel<template v-if="chosen.size"> ({{ chosen.size }})</template></button>
       <button class="btn" @click="makingReel = true" title="Make a reel from everything in this folder, in a style you pick">
         {{ hasSidecar ? 'Turn earlier trims into a reel' : 'Make a reel from this folder' }}
       </button>
+      <NewReelDialog
+        v-if="makingFromPicks" :folder="name" :default-name="folderTitle(name)" :content="pickedContent"
+        :only="[...chosen]" :initial-style="intent?.style || 'relay'" :initial-target="intent?.target ?? undefined"
+        @close="makingFromPicks = false"
+      />
       <NewReelDialog
         v-if="makingReel" :folder="name" :default-name="folderTitle(name)" :content="content"
         :initial-style="intent?.style || ''" :initial-target="intent?.target ?? undefined" @close="makingReel = false"
@@ -47,7 +57,47 @@
       @weave="weave" @dismiss="dismissOffer"
     />
 
-    <div class="workspace" v-if="media.length">
+    <!-- Pick for a reel: every file as a tile; tap to put it in or take it out. -->
+    <section v-if="choosing && media.length" class="choose">
+      <div class="choosehead">
+        <p class="muted">Tap what goes in the reel. <span class="hideonphone">⤢ opens one to look closer.</span></p>
+        <div class="quick">
+          <button class="chip" @click="chooseWhere(() => true)">All</button>
+          <button class="chip" @click="chooseWhere((m) => m.kind === 'video')" v-if="pickCounts.allVideos">Videos</button>
+          <button class="chip" @click="chooseWhere((m) => m.kind === 'photo')" v-if="pickCounts.allPhotos">Photos</button>
+          <button class="chip" @click="chooseWhere((m) => !partsOf(m.id).length)" v-if="media.some((m) => partsOf(m.id).length)">Not in a reel yet</button>
+          <button class="chip" @click="clearChosen" :disabled="!chosen.size">None</button>
+        </div>
+      </div>
+      <div class="tilegrid">
+        <div
+          v-for="(m, i) in media" :key="m.id" class="ptile" :class="{ on: chosen.has(m.id) }"
+          role="checkbox" tabindex="0" :aria-checked="chosen.has(m.id)" :aria-label="m.file"
+          @click="toggleChosen(m.id)" @keydown.enter.space.prevent="toggleChosen(m.id)"
+        >
+          <img :src="api.thumb(m.folder, m.file, m.kind === 'video' ? draftOf(m).start : 0, 360)" loading="lazy" alt="" draggable="false" />
+          <span class="check" aria-hidden="true">{{ chosen.has(m.id) ? '✓' : '' }}</span>
+          <button class="look" @click.stop="lookAt(i)" title="Open it to look closer (your picks are kept)" aria-label="Open">⤢</button>
+          <span class="len">{{ m.kind === 'video' ? `▶ ${fmtDuration(m.duration)}` : 'photo' }}</span>
+          <span class="at">{{ clockTime(m.capturedAt) }}</span>
+          <span class="dots" v-if="partsOf(m.id).length">
+            <i v-for="p in partsOf(m.id)" :key="p.id" :style="{ background: reelColor(p.reelId) }" :title="`In ${reelName(p.reelId)}`"></i>
+          </span>
+        </div>
+      </div>
+      <div class="choosebar">
+        <span class="sum">
+          <b>{{ chosen.size }}</b> picked
+          <small class="muted" v-if="chosen.size">{{ pickCounts.line }}</small>
+        </span>
+        <button class="btn" @click="choosing = false">Done</button>
+        <button class="btn primary" :disabled="!chosen.size || loadingPicks" @click="makeFromPicks">
+          {{ loadingPicks ? 'One moment…' : 'Make a reel →' }}
+        </button>
+      </div>
+    </section>
+
+    <div class="workspace" v-else-if="media.length">
       <aside class="cliplist" ref="listEl">
         <div v-if="picking" class="pickbar">
           <span><b>{{ picked.size }}</b> picked ·
@@ -274,7 +324,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, debouncedSaver } from '../api'
 import { usePlayer } from '../player'
 import { useRefreshOnFocus } from '../refresh'
-import { clockTime, fitRange, fmtTime, folderTitle, reelColor, savedAt } from '../time'
+import { clockTime, fitRange, fmtDuration, fmtTime, folderTitle, reelColor, savedAt } from '../time'
 import ClipCard from '../components/ClipCard.vue'
 import MoveDialog from '../components/MoveDialog.vue'
 import DeleteDialog from '../components/DeleteDialog.vue'
@@ -750,6 +800,64 @@ function weave() {
 // starting from what the shoot was brought in for (its intent) if anything,
 // and a length suggested from how much footage there is.
 const makingReel = ref(false)
+
+// ---------------------------------------------------------------- pick for a reel
+// The files picked for a reel (media ids), kept for this shoot while the tab
+// is open, so looking closer at one and coming back keeps them.
+const choosing = ref(false)
+const pickKey = () => `picked:${props.name}`
+const chosen = ref(new Set((() => { try { return JSON.parse(sessionStorage.getItem(pickKey()) || '[]') } catch { return [] } })()))
+watch(chosen, (v) => { try { sessionStorage.setItem(pickKey(), JSON.stringify([...v])) } catch {} })
+// Only files still here count (one moved or deleted since drops out).
+watch(media, (list) => {
+  const ids = new Set(list.map((m) => m.id))
+  if ([...chosen.value].some((id) => !ids.has(id))) chosen.value = new Set([...chosen.value].filter((id) => ids.has(id)))
+})
+function startChoosing() {
+  player.video.value?.pause?.()
+  choosing.value = true
+  window.scrollTo({ top: 0 })
+}
+function toggleChosen(id) {
+  const next = new Set(chosen.value)
+  next.has(id) ? next.delete(id) : next.add(id)
+  chosen.value = next
+}
+// The quick picks add to what's picked: All, Videos, Photos, Not in a reel yet.
+function chooseWhere(test) {
+  chosen.value = new Set([...chosen.value, ...media.value.filter(test).map((m) => m.id)])
+}
+const clearChosen = () => { chosen.value = new Set() }
+function lookAt(i) {
+  choosing.value = false
+  nextTick(() => select(i))
+}
+const pickCounts = computed(() => {
+  const picked = media.value.filter((m) => chosen.value.has(m.id))
+  const videos = picked.filter((m) => m.kind === 'video')
+  const photos = picked.length - videos.length
+  const secs = videos.reduce((a, m) => a + (m.duration || 0), 0)
+  const bits = []
+  if (videos.length) bits.push(`${videos.length} video${videos.length === 1 ? '' : 's'} (${fmtDuration(secs)})`)
+  if (photos) bits.push(`${photos} photo${photos === 1 ? '' : 's'}`)
+  return { line: bits.join(' · '), allVideos: media.value.some((m) => m.kind === 'video'),
+           allPhotos: media.value.some((m) => m.kind === 'photo') }
+})
+// New reel, from just these: its suggested length is worked out for them.
+const makingFromPicks = ref(false)
+const pickedContent = ref(null)
+const loadingPicks = ref(false)
+async function makeFromPicks() {
+  loadingPicks.value = true
+  try {
+    pickedContent.value = await api.pickedContent(props.name, [...chosen.value])
+  } catch {
+    pickedContent.value = null
+  } finally {
+    loadingPicks.value = false
+  }
+  makingFromPicks.value = true
+}
 const intent = ref(null)      // { style, target, albumLink, source } (Import from Google Photos)
 // The shoot's cover: reels made from here open on a few seconds of it (a
 // teaser), and it plays in its own place too. One per shoot.
@@ -845,7 +953,7 @@ function showFlash(text) {
 // ---------------------------------------------------------------- keyboard
 
 function onKey(e) {
-  if (e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey || !current.value) return
+  if (e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey || !current.value || choosing.value) return
   const k = e.key
   const video = current.value.kind === 'video'
   if (k === ' ') player.playPart()
@@ -870,6 +978,63 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <style scoped>
+/* ---- Pick for a reel ---- */
+.pickfor.active { outline: 2px solid var(--sage); outline-offset: 1px; }
+.choose { padding-bottom: 96px; }
+.choosehead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 12px; }
+.choosehead p { margin: 0; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick .chip {
+  border: 1px solid var(--line); background: var(--paper); color: inherit; font: inherit; font-size: 13px;
+  padding: 5px 12px; border-radius: 999px; cursor: pointer;
+}
+.quick .chip:disabled { opacity: 0.5; cursor: default; }
+.tilegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.ptile {
+  position: relative; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden; cursor: pointer;
+  background: var(--forest); outline: 3px solid transparent; outline-offset: -3px;
+  -webkit-tap-highlight-color: transparent; user-select: none; transition: outline-color 0.1s;
+}
+.ptile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.12s, opacity 0.12s; }
+.ptile.on { outline-color: var(--sage); }
+.ptile.on img { transform: scale(0.94); border-radius: 6px; }
+.check {
+  position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 800; font-size: 15px;
+  border: 2px solid rgb(255 255 255 / 85%); background: rgb(0 0 0 / 25%); color: var(--on-sage);
+}
+.ptile.on .check { background: var(--sage); border-color: var(--sage); }
+.look {
+  position: absolute; top: 8px; left: 8px; width: 28px; height: 28px; border-radius: 50%; border: 0;
+  background: rgb(31 42 31 / 65%); color: var(--on-media); font-size: 14px; cursor: pointer;
+}
+.len, .at {
+  position: absolute; bottom: 8px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: rgb(31 42 31 / 72%); color: var(--on-media);
+}
+.len { left: 8px; }
+.at { right: 8px; }
+.dots { position: absolute; left: 8px; bottom: 30px; display: flex; gap: 3px; }
+.dots i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgb(255 255 255 / 70%); }
+.choosebar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom)); background: var(--paper);
+  border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgb(0 0 0 / 18%);
+}
+.choosebar .sum { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.choosebar .sum small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) {
+  .choose { margin: 0 -16px; padding-bottom: 100px; }
+  .tilegrid { grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .ptile { border-radius: 6px; }
+  .check { top: 5px; right: 5px; width: 24px; height: 24px; }
+  .look { top: 5px; left: 5px; width: 26px; height: 26px; }
+  .len { left: 4px; bottom: 4px; font-size: 10px; padding: 1px 5px; }
+  .at { display: none; }
+  .dots { left: 5px; bottom: 24px; }
+  .hideonphone { display: none; }
+  .choosebar { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+}
 .pickbar .btn.danger { color: var(--danger); border-color: var(--danger); }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .chips + .reelpicker { margin-top: 10px; }

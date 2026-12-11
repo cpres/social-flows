@@ -706,15 +706,17 @@ def folder_to_reel(name: str, body: dict = Body(default={})):
         # Left out of the flow (the New reel dialog's Leave things out): in the
         # reel, out of the cut, so they're there to put back.
         leave = {int(i) for i in body.get("exclude") or []}
+        only = picked_ids(body)
         file_of = {}   # new part id -> the folder's file (for sections left out)
-        for pos, m, start, length, pick in folder_parts(db, name, side):
+        for pos, m, start, length, pick in folder_parts(db, name, side, only):
             cur = db.execute("INSERT INTO reel_items (reel_id, media_id, position, start, length, "
                        "focus_x, focus_y, zoom, layout, frames, keep) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?)",
                        (reel_id, lib.original_of(db, m["id"]), pos, start, length,
                         pick.get("focusX", 0.5), pick.get("focusY", 0.5), pick.get("zoom", 1),
                         pick.get("layout", "") if m["kind"] == "video" else "", 0 if m["id"] in leave else 1))
             file_of[cur.lastrowid] = m["id"]
-        add_teaser(db, reel_id, name, side, leave)
+        cover = shoot_cover(db, name)
+        add_teaser(db, reel_id, name, side, leave | ({cover} if only is not None and cover not in only else set()))
         style = body.get("style") or "standard"
         if style in ("stack", "relay"):
             apply_style(db, reel_id, style, {**body, "_fileOf": file_of})
@@ -731,16 +733,25 @@ def folder_sidecar(folder):
     return {}
 
 
-def folder_parts(db, name, side):
+def picked_ids(body):
+    """{only: [folder media ids]}: the files picked for the reel on the shoot
+    page (None: every file)."""
+    only = body.get("only")
+    return None if only is None else {int(i) for i in only}
+
+
+def folder_parts(db, name, side, only=None):
     """A folder's files as a new reel's parts, in shot order: [(position,
     media row, start, length, pick)]. An old trim wins; else the part
     picked in the shoot; else the default. Files the old trims dropped are
-    left out."""
+    left out, and so is anything not in `only` (ids), when given."""
     saved = side.get("clips", {})
     settings = {**DEFAULT_SETTINGS, **side.get("settings", {})}
     rows = db.execute("SELECT * FROM media WHERE folder = ? AND missing = 0 "
                       f"ORDER BY {SHOT_TIME}, id", (name,)).fetchall()
     out = []
+    if only is not None:
+        rows = [m for m in rows if m["id"] in only]
     for pos, m in enumerate(rows):
         s = saved.get(m["name"], {})
         if not s.get("keep", True):
@@ -952,7 +963,7 @@ def relay_preview(name: str, body: dict = Body(default={})):
         parts = [{"kind": m["kind"], "duration": m["duration"], "start": start, "length": length,
                   "media_id": lib.original_of(db, m["id"]), "path": m["path"], "captured_at": shot_time(m),
                   "file_id": m["id"]}
-                 for _, m, start, length, _ in folder_parts(db, name, side) if m["id"] not in leave]
+                 for _, m, start, length, _ in folder_parts(db, name, side, picked_ids(body)) if m["id"] not in leave]
         bases, missing = relay_bases(db, parts, opts, cached_only=True)
     plans = []
     for d in range(relay_mod.DIAL_MIN, relay_mod.DIAL_MAX + 1):
@@ -969,6 +980,18 @@ def relay_preview(name: str, body: dict = Body(default={})):
                                            "suggestedClips": on["suggested"], "tooShort": short},
                       "bar": relay_mod.bar(plan), "pieces": pieces})
     return {"plans": plans, "approx": missing}
+
+
+@app.post("/api/folders/{name}/content")
+def picked_content(name: str, body: dict = Body(default={})):
+    """content_of for just the files picked ({only: [ids]}), for New reel's
+    suggested length."""
+    resolve(name)
+    only = picked_ids(body) or set()
+    with lib.connect() as db:
+        rows = [r for r in db.execute("SELECT * FROM media WHERE folder = ? AND missing = 0", (name,))
+                if r["id"] in only]
+    return content_of(rows)
 
 
 def apply_style(db, reel_id, style, body):

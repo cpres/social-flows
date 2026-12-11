@@ -50,6 +50,12 @@ python3 studio/server.py --open
   last) and how many of its files are in reels. Folders not named for a day
   are listed after, under *Other folders* (empty ones aren't shown). On a
   phone the shots take most of the row and the details stack beside them.
+- **✓ Pick for a reel** (on a shoot or day page) shows every file as a tile:
+  tap the clips and photos you want (or *All*, *Videos*, *Photos*, *Not in a
+  reel yet*), then *Make a reel →* opens New reel (Relay unless the shoot was
+  brought in for another style) for just those, with a length suggested for
+  them. ⤢ on a tile opens it to look closer; your picks are kept while the
+  tab is open.
 - **Import from Downloads** (next to *Days*) brings in what you AirDropped
   from your phone. It lists the photos and videos that landed in `~/Downloads`
   over the last month, grouped by the day they arrived, starting on today (the
