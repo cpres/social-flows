@@ -5,7 +5,21 @@
     <section class="headbar">
       <RouterLink to="/" class="back" title="Home">←</RouterLink>
       <div class="title">
-        <h1>{{ folderTitle(name) }}</h1>
+        <form v-if="naming" class="nickform" @submit.prevent="saveNickname">
+          <input
+            ref="nickEl" v-model="nickDraft" maxlength="80" placeholder="A nickname, e.g. Garden build"
+            enterkeyhint="done" @keydown.esc="naming = false"
+          />
+          <button class="btn small primary" type="submit">Save</button>
+          <button class="btn small" type="button" @click="naming = false">Cancel</button>
+          <button v-if="nickname" class="link small" type="button" @click="nickDraft = ''; saveNickname()">Remove</button>
+        </form>
+        <h1 v-else>
+          {{ nickname || folderTitle(name) }}
+          <button class="nickbtn" @click="startNaming" :title="nickname ? 'Change its nickname' : 'Give it a nickname, to find it again on Home'"
+                  :aria-label="nickname ? 'Change nickname' : 'Add nickname'">✎<span v-if="!nickname" class="nickhint"> Name it</span></button>
+        </h1>
+        <p v-if="nickname && !naming" class="nickdate">{{ folderTitle(name) }}</p>
         <p class="muted">
           {{ media.length }} files · {{ items.length }} part{{ items.length === 1 ? '' : 's' }} tagged into reels
           <template v-if="intent?.albumLink"> ·
@@ -445,6 +459,25 @@ function apply(data) {
   content.value = data.content || null
   cover.value = data.cover ?? null
   library.value = !!data.library
+  nickname.value = data.nickname || ''
+}
+// A nickname for this shoot or day: Home lists every named one at the top.
+const nickname = ref('')
+const naming = ref(false)
+const nickDraft = ref('')
+const nickEl = ref(null)
+function startNaming() {
+  nickDraft.value = nickname.value
+  naming.value = true
+  nextTick(() => nickEl.value?.focus())
+}
+async function saveNickname() {
+  try {
+    nickname.value = (await api.setNickname(props.name, nickDraft.value)).nickname
+    naming.value = false
+  } catch (e) {
+    window.alert(e.message)
+  }
 }
 const library = ref(false)   // a day in the photo library: read only, so no moving or deleting
 
@@ -1023,6 +1056,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <style scoped>
+/* ---- Nickname ---- */
+.nickbtn {
+  border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 2px 4px;
+  vertical-align: middle;
+}
+.nickbtn:hover { color: var(--forest); }
+.nickhint { font-size: 13px; font-weight: 600; }
+.nickdate { margin: 0; font-size: 13px; color: var(--muted); }
+.nickform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.nickform input {
+  flex: 1; min-width: 180px; font: inherit; font-size: 18px; font-weight: 600; padding: 6px 10px;
+  border: 1px solid var(--sage); border-radius: 8px; background: var(--paper); color: inherit;
+}
+
 /* ---- Phones: a strip of the shoot's files under the preview ---- */
 .stripnav, .strip, .stripnote { display: none; }
 @media (max-width: 860px) {

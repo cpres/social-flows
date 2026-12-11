@@ -53,6 +53,11 @@ python3 studio/server.py --open
 - **On a phone**, a shoot page puts the preview first, sized so a strip of
   the shoot's thumbnails fits under it: swipe the strip and tap one to see
   it, or step with ‹ ›. The list comes back while moving or deleting files.
+- **Nicknames:** ✎ next to a shoot or day's title gives it a nickname
+  ("Mural day"); the folder keeps its own name on disk (library days can't be
+  renamed anyway). Named folders show in a **★ Named** row at the top of
+  Days on Home, newest first, and the nickname shows on the day's row.
+  Clearing it (Remove) takes it off the row.
 - **✓ Pick for a reel** (on a shoot or day page) shows every file as a tile:
   tap the clips and photos you want (or *All*, *Videos*, *Photos*, *Not in a
   reel yet*), then *Make a reel →* opens New reel (Relay unless the shoot was

@@ -78,6 +78,22 @@
         shoot (e.g. <code>2026-09-24</code>) and drop the clips in.
       </p>
 
+      <!-- The folders you've named, to go straight back to them. -->
+      <section v-if="named.length" class="named">
+        <h2 class="namedhead">★ Named <span class="muted">· {{ named.length }}</span></h2>
+        <div class="namedrow">
+          <RouterLink
+            v-for="d in named" :key="d.name" :to="`/shoot/${encodeURIComponent(d.name)}`" class="ncard"
+          >
+            <div class="ncover">
+              <img v-if="d.first" :src="api.thumb(d.name, d.first.name, d.first.t, 480)" loading="lazy" alt="" />
+            </div>
+            <b class="nname">{{ d.nickname }}</b>
+            <small class="muted">{{ /^\d{4}-/.test(d.name) ? monthDay(d.date) : d.name }} · {{ d.clipCount + d.photoCount }} files</small>
+          </RouterLink>
+        </div>
+      </section>
+
       <!-- Every day, newest first, a page at a time as you scroll. Each row
            shows the day's first and last shot, and what's in it. -->
       <section v-for="m in months" :key="m.key" class="month">
@@ -103,6 +119,7 @@
                 <b>{{ weekday(d.date) }}</b>
                 <span class="muted">{{ monthDay(d.date) }}</span>
               </span>
+              <span v-if="d.nickname" class="label nick">★ {{ d.nickname }}</span>
               <span v-if="d.label" class="label">{{ d.label }}</span>
             </div>
             <div class="col">
@@ -197,6 +214,7 @@ const waiting = ref(0)   // photos and videos from today in Downloads, not yet i
 // ---- Days: a page at a time as the list scrolls ----------------------------
 const days = ref([])
 const others = ref([])
+const named = ref([])   // folders with a nickname, newest first
 const dayTotal = ref(0)
 const nextOffset = ref(0)   // null: every day is loaded
 const loadingDays = ref(false)
@@ -215,7 +233,7 @@ async function more() {
     const r = await api.days(nextOffset.value, PAGE)
     const seen = new Set(days.value.map((d) => d.name))
     days.value = [...days.value, ...r.days.filter((d) => !seen.has(d.name))]
-    if (nextOffset.value === 0) others.value = r.others
+    if (nextOffset.value === 0) { others.value = r.others; named.value = r.named || [] }
     dayTotal.value = r.total
     nextOffset.value = r.next
     if (r.error) error.value = r.error
@@ -238,6 +256,7 @@ async function refreshDays() {
     const kept = days.value.filter((d) => !fresh.has(d.name))
     days.value = [...kept, ...r.days].sort(dayOrder)
     others.value = r.others
+    named.value = r.named || []
     if (r.total !== dayTotal.value && nextOffset.value !== null) nextOffset.value += r.total - dayTotal.value
     dayTotal.value = r.total
   } catch { /* the next scroll tries again */ }
@@ -398,6 +417,24 @@ h1 { margin: 0; font-size: 26px; color: var(--forest); }
 h2 { margin: 0 0 4px; font-size: 17px; }
 .meta p { margin: 0; font-size: 13px; }
 
+/* ---- Named ---- */
+.named { margin-bottom: 18px; }
+.namedhead { margin: 0 0 10px; font-size: 15px; font-weight: 700; color: var(--forest); }
+.namedhead .muted { font-weight: 500; font-size: 13px; }
+.namedrow {
+  display: flex; gap: 12px; overflow-x: auto; padding: 2px 2px 8px; scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+.ncard {
+  flex: none; width: 150px; display: flex; flex-direction: column; gap: 3px; color: inherit;
+  text-decoration: none; scroll-snap-align: start;
+}
+.ncover { aspect-ratio: 4 / 5; border-radius: 10px; overflow: hidden; background: var(--forest); box-shadow: var(--shadow); }
+.ncover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nname { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; }
+.ncard small { font-size: 12px; }
+.label.nick { font-size: 14px; }
+
 /* ---- Days ---- */
 .month { margin-bottom: 8px; }
 .monthhead {
@@ -476,6 +513,8 @@ h2 { margin: 0 0 4px; font-size: 17px; }
   .day.small .shots.one .shot { aspect-ratio: 4 / 5; }
   .cap { font-size: 10px; left: 4px; bottom: 4px; padding: 1px 5px; }
   .dnum { font-size: 30px; }
+  .ncard { width: 112px; }
+  .namedrow { margin: 0 -12px; padding: 2px 12px 8px; }
   .dname b { font-size: 14px; }
   .col { font-size: 13px; }
   .col .muted { font-size: 12px; }

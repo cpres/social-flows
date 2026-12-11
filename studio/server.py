@@ -446,6 +446,7 @@ def list_folders():
                 "coverTime": round(cover["duration"] * 0.3, 2) if cover else 0,
                 "usedCount": used,
                 "library": in_library(d),
+                "nickname": nickname_of(db, d.name),
             })
         reels = reel_summaries(db)
         drafts = draft_summaries(db)
@@ -481,8 +482,27 @@ def day_summary(db, d):
         "totalDuration": round(sum(r["duration"] for r in videos), 1),
         "first": shot(rows[0] if rows else None),
         "last": shot(rows[-1] if len(rows) > 1 else None),
-        "usedCount": used, "library": in_library(d),
+        "usedCount": used, "library": in_library(d), "nickname": nickname_of(db, d.name),
     }
+
+
+def nickname_of(db, folder):
+    row = db.execute("SELECT nickname FROM nicknames WHERE folder = ?", (folder,)).fetchone()
+    return row["nickname"] if row else ""
+
+
+@app.put("/api/folders/{name}/nickname")
+def set_nickname(name: str, body: dict = Body(...)):
+    """{nickname}: what to call this shoot or day; empty takes it off."""
+    resolve(name)
+    nick = " ".join(str(body.get("nickname") or "").split())[:80]
+    with lib.connect() as db:
+        if nick:
+            db.execute("INSERT OR REPLACE INTO nicknames (folder, nickname, updated_at) VALUES (?, ?, ?)",
+                       (name, nick, now()))
+        else:
+            db.execute("DELETE FROM nicknames WHERE folder = ?", (name,))
+    return {"nickname": nick}
 
 
 @app.get("/api/days")
@@ -502,11 +522,17 @@ def list_days(offset: int = 0, limit: int = 12):
     lib.scan(page + others)
     with lib.connect() as db:
         days = [day_summary(db, d) for d in page]
+        # With the first page: every folder you've given a nickname, newest first.
+        named = []
+        if offset == 0:
+            have = {d.name: d for d in folders}
+            nicks = [r["folder"] for r in db.execute("SELECT folder FROM nicknames")]
+            named = [day_summary(db, have[f]) for f in sorted((f for f in nicks if f in have), reverse=True)]
         others = [o for o in (day_summary(db, d) for d in sorted(others, key=lambda d: d.name.lower()))
                   if o["first"]]   # empty working folders (inbox, renders, ...) aren't shown
     end = offset + len(page)
     return {"root": str(ROOT), "days": days, "total": len(dated),
-            "next": end if end < len(dated) else None, "others": others}
+            "next": end if end < len(dated) else None, "others": others, "named": named}
 
 
 def warm_days():
@@ -550,10 +576,11 @@ def get_folder(name: str):
         draft_at = draft_time(db, draft_key(folder=name))
         intent = shoot_intent(db, name)
         cover = shoot_cover(db, name)
+        nickname = nickname_of(db, name)
     content = content_of([{"kind": m["kind"], "duration": m["duration"]} for m in media])
     return {"name": name, "path": str(folder), "media": media, "items": items, "reels": reels,
             "hasSidecar": (folder / SIDECAR).exists(), "draftAt": draft_at, "cover": cover,
-            "intent": intent, "content": content, "library": in_library(folder)}
+            "intent": intent, "content": content, "library": in_library(folder), "nickname": nickname}
 
 
 TEASER_SECONDS = 3.0   # a cover's moment at the start of a reel (relay.MIN_SCENE: nothing shorter)

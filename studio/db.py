@@ -139,6 +139,14 @@ CREATE TABLE IF NOT EXISTS shoot_covers (
     media_id   INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE
 );
 
+-- A nickname you give a shoot folder or day ("Garden build"), to find it again
+-- (Home lists every named one). The folder itself keeps its name on disk.
+CREATE TABLE IF NOT EXISTS nicknames (
+    folder     TEXT PRIMARY KEY,   -- the shoot folder's name
+    nickname   TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS gphotos_items (
     picker_id   TEXT PRIMARY KEY,          -- the Photos Picker item id (stable for an item)
     media_id    INTEGER REFERENCES media(id) ON DELETE SET NULL,

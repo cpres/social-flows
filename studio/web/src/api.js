@@ -40,6 +40,7 @@ export const api = {
   folder: (name) => get(path`/api/folders/${name}`),
   folderToReel: (name, reelName, opts = {}) => send('POST', path`/api/folders/${name}/to-reel`, { name: reelName, ...opts }),
   // A Relay reel from a folder at each dial setting: { photo, cap, quiet } -> { plans: [{ dial, stats, bar }], approx }.
+  setNickname: (name, nickname) => send('PUT', path`/api/folders/${name}/nickname`, { nickname }),
   pickedContent: (name, only) => send('POST', path`/api/folders/${name}/content`, { only }),
   relayPlan: (name, opts = {}) => send('POST', path`/api/folders/${name}/relay-plan`, opts),
   // Move files to another shoot folder: { files, to, create } -> { folder, moved, failed, emptied }.
