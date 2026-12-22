@@ -814,3 +814,27 @@ the dialog then just asks you to sign in again.
 
 If the downloaded quality of videos ever matters, Google Photos' own
 *Download all* on an album gives a zip of the originals in Downloads instead.
+
+## Upload to YouTube
+
+`studio/youtube.py` uploads a finished video (a Short from `/mnt/footage/projects/...`) to
+YouTube as a **private** draft, to be checked and published in YouTube Studio. It runs on the
+NAS from the command line; nothing in the web app yet.
+
+```
+python3 studio/youtube.py login     # once: shows a code to enter at google.com/device
+python3 studio/youtube.py whoami    # the channel uploads go to
+python3 studio/youtube.py upload /mnt/footage/projects/pine-needles/pine-needles-short.mp4 \
+    --title "Pine needles: abundance, moved" --description-file description.txt \
+    --tags "garden steward,mulch,oakland" --category howto --dry-run
+```
+
+Setup, once, in Google Cloud: a project with **YouTube Data API v3** enabled, the Google Auth
+Platform consent screen (External, published to Production so sign-ins don't expire after
+7 days; Google shows an "unverified app" warning, which is fine for one person), and an OAuth
+client of type **TVs and Limited Input devices**. Its JSON goes in
+`~/.config/youtube-upload/client.json`; the token is kept beside it (mode 600), along with
+`uploads.jsonl`, which stops the same file being uploaded twice (`--again` overrides).
+
+Uploads are `private` by default or `unlisted`, never public. YouTube allows 100 uploads a
+day per project.
