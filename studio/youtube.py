@@ -12,8 +12,9 @@ It needs an OAuth client of type "TVs and Limited Input devices" with the YouTub
 Data API v3 enabled; its JSON goes in YOUTUBE_HOME/client.json. The device flow
 only allows the broad "youtube" scope (not youtube.upload).
 
-Uploads are never public: the default is private, and Google may keep API uploads
-from unaudited projects private anyway. Each upload is logged in uploads.jsonl by
+Uploads are never public: the default is private, and Cypress publishes in YouTube
+Studio. No Google audit is needed for that (since November 2, 2026 uploads from
+unverified projects aren't held private). Each upload is logged in uploads.jsonl by
 the file's hash, so the same file isn't uploaded twice by accident.
 
 YOUTUBE_HOME defaults to ~/.config/youtube-upload; nothing secret is in the repo.
