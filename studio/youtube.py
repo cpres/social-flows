@@ -147,7 +147,8 @@ class YouTube:
         if status != 200:
             raise HttpError(status, body)
         items = json.loads(body).get("items", [])
-        return [(c["id"], c["snippet"]["title"]) for c in items]
+        return [(c["id"], " ".join(filter(None, (c["snippet"]["title"], c["snippet"].get("customUrl")))))
+                for c in items]
 
     # --- upload --------------------------------------------------------------
     def _log_path(self):
